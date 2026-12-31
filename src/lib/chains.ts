@@ -49,9 +49,9 @@ export interface JustLendAddresses {
     multi: string; // Multi-token rewards
   };
   /**
-   * V2 (Moolah) merkle distributor — multi-token leaves claimed via
-   * multiClaim((uint256,uint256,uint256[],bytes32[])[]). Empty string when not
-   * yet deployed on the network (mainnet placeholder until contracts ship).
+   * V2 merkle distributor — multi-token leaves claimed via
+   * multiClaim((uint256,uint256,uint256[],bytes32[])[]). An empty address
+   * disables V2 claims in this CLI for the network.
    */
   merkleDistributorV2: string;
   /** sTRX staking related contracts */
@@ -150,9 +150,9 @@ export const JUSTLEND_ADDRESSES: Record<TronNetwork, JustLendAddresses> = {
       main: "TQoiXqruw4SqYPwHAd6QiNZ3ES4rLsejAj",
       usdd: "TYxJzmeDyxuxFbaGywjivfkft75qLeS485",
       strx: "TKQ5VVJPsoZDD7NqQ8ffhFwzeRp45XLSGt",
-      multi: "TUsyCPRyQdMsn9WnJcssBFXtzg6bUVbty6",
+      multi: "TEsWjG59U5K2ixE8CxHAfKR4M7Vhukrcs9",
     },
-    merkleDistributorV2: "",
+    merkleDistributorV2: "TRiE1tGxBitNAMUazZ6Kk7GA36hpPdzUSL",
     strx: {
       proxy: "TU3kjFuhtEo42tsCBtfYUAZxoqQ4yuSLQ5",
       market: "TU2MJ5Veik1LRAgjeSzEdvmDYx7mefJZvd",
@@ -353,6 +353,14 @@ export const JUSTLEND_ADDRESSES: Record<TronNetwork, JustLendAddresses> = {
         decimals: 8,
         underlyingDecimals: 18,
       },
+      jU: {
+        address: "TMz7vmyqoq4WKDiztrZpjAZPnzE9XgXaK4",
+        underlying: "TFNirp6PbqYE1ZTtWuCMUKJWLNZkoCoeFJ",
+        symbol: "jU",
+        underlyingSymbol: "U",
+        decimals: 8,
+        underlyingDecimals: 18,
+      },
     },
     moolah: {
       moolahProxy:           "TDH4dhmVQQNc1ZNudJwWzBcs2h6ahhWrpp",
@@ -398,7 +406,7 @@ export const JUSTLEND_ADDRESSES: Record<TronNetwork, JustLendAddresses> = {
       main: "TUQb328PQfbredVY3qUD9NZ6DipFxSRZ84",
       usdd: "TMoWFKhkyKUNtxm7P2pMyM7TsVkX9zB7sm",
       strx: "TZETgfTfiPdGm1HkoBktAnpWNjNx4c4did",
-      multi: "TQvh3Q94PchENyF2iM7uJH338CcWUfHxMG",
+      multi: "TMdyzCYQPCs2ymAj8FRjdrcUzyM45koBxa",
     },
     merkleDistributorV2: "TLSPGyZRYeoZsPX2V9tpGYKF85zFyUAb1u",
     strx: {
@@ -743,11 +751,23 @@ const JUSTLEND_API_HOSTS: Record<string, string> = {
 };
 
 export function getApiHost(network: string = DEFAULT_NETWORK): string {
-  if (process.env.JUSTLEND_API_HOST) return validateTrustedUrl(process.env.JUSTLEND_API_HOST, 'apiHost');
+  getNetworkConfig(network); // Validate even when an endpoint override is configured.
   const n = network.toLowerCase();
-  if (n === "mainnet" || n === "tron" || n === "trx") return validateTrustedUrl(JUSTLEND_API_HOSTS.mainnet, 'apiHost');
-  if (n === "nile" || n === "testnet") return validateTrustedUrl(JUSTLEND_API_HOSTS.nile, 'apiHost');
-  return validateTrustedUrl(JUSTLEND_API_HOSTS.mainnet, 'apiHost');
+  const isMainnet = n === "mainnet" || n === "tron" || n === "trx";
+  const isNile = n === "nile" || n === "testnet";
+  if (!isMainnet && !isNile) throw new Error(`Unsupported network: ${network}`);
+  if (process.env.JUSTLEND_API_HOST) {
+    const resolved = validateTrustedUrl(process.env.JUSTLEND_API_HOST, 'apiHost');
+    const hostname = new URL(resolved).hostname;
+    if (isNile && (hostname === 'labc.ablesdxd.link' || hostname === 'zenvora.ablesdxd.link')) {
+      throw new Error(`Refusing mainnet API host "${hostname}" on ${network}.`);
+    }
+    if (isMainnet && hostname === 'nileapi.justlend.org') {
+      throw new Error(`Refusing Nile API host "${hostname}" on ${network}.`);
+    }
+    return resolved;
+  }
+  return validateTrustedUrl(isMainnet ? JUSTLEND_API_HOSTS.mainnet : JUSTLEND_API_HOSTS.nile, 'apiHost');
 }
 
 // ── Moolah V2 helpers ─────────────────────────────────────────────────────────
@@ -765,13 +785,23 @@ const MOOLAH_API_HOSTS: Record<string, string> = {
 };
 
 export function getMoolahApiHost(network: string = DEFAULT_NETWORK): string {
-  if (process.env.JUSTLEND_MOOLAH_API_HOST) return validateTrustedUrl(process.env.JUSTLEND_MOOLAH_API_HOST, 'moolahApiHost');
+  getNetworkConfig(network);
   const n = network.toLowerCase();
-  if (n === "mainnet" || n === "tron" || n === "trx") return validateTrustedUrl(MOOLAH_API_HOSTS.mainnet, 'moolahApiHost');
-  throw new Error(
-    `Moolah V2 REST backend is only available on mainnet (got "${network}"). ` +
-    `Use the on-chain reads in moolah-query.ts for other networks.`,
-  );
+  if (n !== "mainnet" && n !== "tron" && n !== "trx") {
+    throw new Error(
+      `Moolah V2 REST backend is only available on mainnet (got "${network}"). ` +
+      `Use the on-chain reads in moolah-query.ts for other networks.`,
+    );
+  }
+  if (process.env.JUSTLEND_MOOLAH_API_HOST) {
+    const resolved = validateTrustedUrl(process.env.JUSTLEND_MOOLAH_API_HOST, 'moolahApiHost');
+    const hostname = new URL(resolved).hostname;
+    if (hostname === 'nileapi.justlend.org') {
+      throw new Error(`Refusing Nile API host "${hostname}" on ${network}.`);
+    }
+    return resolved;
+  }
+  return validateTrustedUrl(MOOLAH_API_HOSTS.mainnet, 'moolahApiHost');
 }
 
 /**

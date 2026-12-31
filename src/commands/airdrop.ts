@@ -30,7 +30,7 @@ const asList = (v: string | string[] | undefined): string[] =>
 
 export function registerAirdropCommands(program: Command): void {
   const airdrop = program.command('airdrop')
-    .description('V2 airdrop multiClaim commands (MerkleDistributorV2 — currently nile only; mainnet pending rollout)');
+    .description('V2 airdrop multiClaim commands (MerkleDistributorV2)');
 
   airdrop
     .command('list <address>')
@@ -74,7 +74,7 @@ export function registerAirdropCommands(program: Command): void {
     .command('claim')
     .description('Call MerkleDistributorV2.multiClaim. Provide --period (resolved from `airdrop list`) or --claims JSON.')
     .option('--period <periodKey>', 'Single round key returned by `airdrop list`')
-    .option('--address <address>', 'Owner address (defaults to wallet)')
+    .option('--address <address>', 'Required for --period lookup; use the same --dry-run-owner for simulation')
     .option('--claims <json>', 'JSON array of { merkleIndex, index, amounts, merkleProof } — bypasses backend lookup')
     .action(async function (this: Command) {
       const opts = this.optsWithGlobals();

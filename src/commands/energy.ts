@@ -7,10 +7,11 @@ import { sendContractTx } from '../lib/tx.js';
 import { getTronWeb, validateAddress } from '../lib/tronweb.js';
 import { utils } from '../lib/utils.js';
 import { optionalRead, warningFields } from '../lib/optional-read.js';
+import { isProductionEnergyHost } from '../lib/trusted-url.js';
 import {
-  DEFAULT_ENERGY_PURCHASE_API_URL,
   EnergyPurchaseClient,
   EnergyPurchaseError,
+  publicPaymentRisk,
 } from '../lib/energy-purchase.js';
 import { initSigner, resolveSignerTimeout, shutdownSigner } from '../lib/signer.js';
 import { confirmProceed, outputAction, outputInfo, outputList } from '../lib/output.js';
@@ -177,10 +178,7 @@ export function registerEnergyCommands(program: Command): void {
       tronWeb: withTronWeb ? getTronWeb(network) : undefined,
       networkFingerprint: withTronWeb ? network : undefined,
     });
-    if (
-      network !== 'mainnet' &&
-      new URL(client.baseUrl).origin === new URL(DEFAULT_ENERGY_PURCHASE_API_URL).origin
-    ) {
+    if (network !== 'mainnet' && isProductionEnergyHost(new URL(client.baseUrl).hostname)) {
       throw new EnergyPurchaseError(
         'CONFIG_MISSING',
         'The official energy purchase API is mainnet-only. Set JUSTLEND_ENERGY_API_URL or --energy-api-url to a non-mainnet service.',
@@ -256,27 +254,7 @@ export function registerEnergyCommands(program: Command): void {
     .action(async function (this: Command, address: string) {
       const opts = this.optsWithGlobals();
       const risks = await makePurchaseClient(this, true).reconcilePaymentRisks(address);
-      const publicRisks = risks.map(risk => ({
-        ...(risk.recoveredOrder && typeof risk.recoveredOrder === 'object'
-          ? (() => {
-              const recovered = risk.recoveredOrder as Record<string, any>;
-              const batch = recovered.batch && typeof recovered.batch === 'object' ? recovered.batch : undefined;
-              return {
-                recoveredOrderId: batch?.id ?? recovered.id,
-                recoveredState: batch?.state ?? recovered.state,
-              };
-            })()
-          : {}),
-        payerAddress: risk.payerAddress,
-        signedTxId: risk.signedTxId,
-        createdAt: risk.createdAt,
-        expiresAt: risk.expiresAt,
-        paymentConfirmed: risk.paymentConfirmed,
-        chainStatus: risk.chainStatus || 'unknown',
-        chainExecution: risk.chainExecution || 'unknown',
-        networkFingerprint: risk.networkFingerprint,
-        replayAvailable: Boolean(risk.signedRequest),
-      }));
+      const publicRisks: Record<string, unknown>[] = risks.map(risk => ({ ...publicPaymentRisk(risk) }));
       outputList(publicRisks, 'Energy Payment Risks', Boolean(opts.json), {
         address,
         blocked: risks.length > 0,

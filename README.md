@@ -4,10 +4,10 @@
 [![TRON Network](https://img.shields.io/badge/Network-TRON-red)](https://tron.network/)
 [![Node.js](https://img.shields.io/badge/Node.js-24.22.3-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Protocol: JustLend DAO](https://img.shields.io/badge/Protocol-JustLend_DAO-green)](https://justlend.org/)
+[![Protocol: JustLend](https://img.shields.io/badge/Protocol-JustLend-green)](https://justlend.org/)
 [![CI](https://github.com/justlend/justlend-cli/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/justlend/justlend-cli/actions/workflows/ci.yml)
 
-CLI for [JustLend DAO](https://justlend.org) on TRON. Covers V2 (Moolah) lending, V1 legacy lending, sTRX / stUSDT staking, energy rental and direct purchase, governance, rewards, airdrops, mining reads, historical records, pre-sign transaction prechecks, and safe dry-run simulation.
+CLI for [JustLend](https://justlend.org) on TRON. Covers V2 (Moolah) lending, V1 legacy lending, sTRX / stUSDT staking, energy rental and direct purchase, governance, rewards, airdrops, mining reads, historical records, pre-sign transaction prechecks, and safe dry-run simulation.
 
 > Current status: active CLI implementation with read paths, selected write paths, TronLink signer integration, JSON output, and dry-run simulation. Production/mainnet validation is not required for QA pass criteria; Nile/testnet dry-run is the default safety regression path.
 
@@ -127,9 +127,15 @@ rewards       V1 mining + V2 airdrop claimable summary
 ### Energy direct purchase
 
 The purchase API is separately deployed. The CLI uses the same official production endpoint as the
-app release by default: `https://tegrow.ablesdxd.link`. Limits, durations, prices, payment address,
+app release by default: `https://energy-api.justlend.org`. Limits, durations, prices, payment address,
 and pool capacity remain live backend data; no economic values are hard-coded. A custom/test endpoint
 requires an explicit URL and the standard untrusted-host opt-in.
+
+Use only a live quote with `can_fulfill: true` and a valid transfer address. Contract payments
+are not supported. Confirm both the amount and payee before signing. A `refunded` order is
+terminal, not delivered. Recovery stays bound to the original API URL and provider: for
+payments started before the endpoint change, explicitly select the original mainnet URL
+with `--energy-api-url`. Signed requests never migrate to another host.
 
 ```bash
 export JUSTLEND_ENERGY_API_URL="https://energy-api.example" # optional override
@@ -297,9 +303,23 @@ Branch on the **exit code** first (`0` = success, non-zero = failure), then on t
 **Retry policy:** only read-only backend calls marked idempotent are auto-retried (2 attempts with
 backoff). Signing and broadcast paths are **never** auto-retried (double-submit risk).
 
-## V2 mining rollout note
+## V1 markets and rewards
 
-V2 mining backend APIs are mainnet-only. Nile commands intentionally return a guard error rather than pretending to succeed. Mainnet claim is also blocked until the V2 MerkleDistributor address is deployed/configured. This is a safety decision to avoid blind chain writes.
+On mainnet, the CLI recognizes both `jU` (8 decimals) and its underlying token `U`
+(18 decimals). This market is not in the Nile registry. The V1 multi-token reward
+addresses follow the App's mainnet and test configurations respectively. They are
+separate from the V2 airdrop distributors.
+
+## V2 mining claims
+
+V2 mining queries use the mainnet backend. The CLI has a V2 distributor address
+configured for each network, but an address does not establish that a round is
+claimable. `mining claim-info <periodKey>` and its deprecated alias `mining claim`
+only report backend payload status. Neither validates proofs, published roots or
+on-chain claim status, and neither signs or submits a transaction.
+
+Use `airdrop claim --period <periodKey> --address <owner> --dry-run --dry-run-owner <owner>`
+to preview a mainnet claim. Use the same address for the period lookup and simulation.
 
 ## Architecture
 
@@ -325,6 +345,40 @@ Key library modules:
 ## Documentation
 
 - `scripts/nile-dry-run-smoke.sh` — Nile dry-run smoke regression.
+
+## Mining compatibility and deployment policy
+
+`mining claim` remains a deprecated **read-only** alias; its JSON includes
+`canonicalCommand`, `deprecatedAlias`, and `transactionSubmitted: false`.
+SUN registry entries are historical, not proof of active campaigns. Query V1
+`rewards summary` and V2 `mining accruing` / `mining apy` separately; an API failure
+or malformed reward response is unavailable/unknown, not zero rewards or an ended campaign.
+
+Configuration snapshots in `tests/fixtures/deployments.verified.json` separate
+mainnet from the internally linked Nile deployment. ETHB uses on-chain 18 decimals;
+Nile USDT/USDCOLD match their jToken underlying() calls. Do not replace these values
+with another App deployment profile. Unknown networks fail before host overrides.
+CLI default fee limit is 100 TRX, SDK 200 TRX, and MCP's generic fallback 1000 TRX
+(with operation overrides). These are ceilings, not estimated or actual fees;
+inspect dry-run/resource estimates and the explicit transaction budget.
+
+## Risk alerts (read-only)
+
+Configure an explicitly trusted HTTPS `JUSTLEND_ALERT_API_URL` (no implicit host),
+or pass `justlend alerts --api-url <url>` before the subcommand:
+
+```bash
+justlend alerts list <address> --json
+justlend alerts rules --json
+justlend alerts markets <address> --json
+```
+
+Only mainnet TRON public list/rule/market reads are supported. These commands do
+not access the signer, reveal email addresses, or carry device/cookie/session IDs.
+Errors remain errors/unknown; null thresholds remain unavailable, not zero.
+Create/edit/enable/disable/delete and email operations are intentionally absent
+pending a confirmed headless session contract. The signing prefix
+`JustLend DAO Risk Alert` is a protocol invariant, not product display branding.
 
 ## License
 

@@ -10,7 +10,15 @@ import { outputAction, outputResult, confirmOnChain, outputInfo, confirmProceed,
 import { isTrustedUrl } from './trusted-url.js';
 import { checkContractTrigger, measureTxBytes, runPrecheck } from './precheck.js';
 
-type AbiItem = { type: string; name?: string; inputs?: Array<{ type: string }> };
+type AbiInput = { type: string; components?: readonly AbiInput[] };
+type AbiItem = { type: string; name?: string; inputs?: AbiInput[] };
+
+// TronWeb's low-level builder needs the component types, not the ABI placeholder "tuple[]".
+function canonicalAbiType({ type, components }: AbiInput): string {
+  if (!type.startsWith('tuple')) return type;
+  if (!components?.length) throw new Error(`Missing ABI components for ${type}`);
+  return `(${components.map(canonicalAbiType).join(',')})${type.slice('tuple'.length)}`;
+}
 
 export interface ContractTxParams {
   command: Command;
@@ -71,7 +79,7 @@ async function dryRunContractTx(params: ContractTxParams, ownerAddress: string):
   const tronWeb = getTronWeb(network);
   const functionAbi = params.abi.find(item => item.type === 'function' && item.name === params.functionName);
   if (!functionAbi) throw new Error(`Function ${params.functionName} not found in ABI`);
-  const inputTypes = functionAbi.inputs?.map(input => input.type) ?? [];
+  const inputTypes = functionAbi.inputs?.map(canonicalAbiType) ?? [];
   const typedParams = (params.args ?? []).map((value, index) => ({
     type: inputTypes[index],
     value: value === '__WALLET__' ? ownerAddress : value,
@@ -185,7 +193,7 @@ export async function sendContractTx(params: ContractTxParams): Promise<Transact
     const ownerAddress = connected.address;
     const functionAbi = params.abi.find(item => item.type === 'function' && item.name === params.functionName);
     if (!functionAbi) throw new Error(`Function ${params.functionName} not found in ABI`);
-    const inputTypes = functionAbi.inputs?.map(input => input.type) ?? [];
+    const inputTypes = functionAbi.inputs?.map(canonicalAbiType) ?? [];
     const typedParams = (params.args ?? []).map((value, index) => ({
       type: inputTypes[index],
       value: value === '__WALLET__' ? ownerAddress : value,

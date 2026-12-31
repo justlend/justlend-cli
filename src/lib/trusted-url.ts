@@ -8,8 +8,16 @@ const TRUSTED_HOSTS = new Set([
   'labc.ablesdxd.link',
   'nileapi.justlend.org',
   'zenvora.ablesdxd.link',
-  'tegrow.ablesdxd.link',
 ]);
+
+export const DEFAULT_ENERGY_PURCHASE_API_URL = 'https://energy-api.justlend.org';
+// Legacy payments must be recovered using the explicitly selected original endpoint.
+// Both production hosts are mainnet-only, not general-purpose RPC hosts.
+const ENERGY_API_HOSTS = new Set([new URL(DEFAULT_ENERGY_PURCHASE_API_URL).hostname, 'tegrow.ablesdxd.link']);
+
+export function isProductionEnergyHost(hostname: string): boolean {
+  return ENERGY_API_HOSTS.has(hostname);
+}
 
 const warned = new Set<string>();
 
@@ -41,20 +49,21 @@ export function validateTrustedUrl(input: string, kind: TrustedUrlKind, options:
 
   const allowInsecure = options.allowInsecure || allowInsecureHostsFromEnv();
   const allowUntrusted = options.allowUntrusted || allowUntrustedHostsFromEnv();
-  const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '::1';
+  const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '::1' || url.hostname === '[::1]';
 
   if (url.protocol !== 'https:' && !(allowInsecure && isLocal)) {
     throw new Error(`${kind} must use https. Local http endpoints require JUSTLEND_ALLOW_INSECURE_HOSTS=1.`);
   }
 
-  if (!TRUSTED_HOSTS.has(url.hostname) && !allowUntrusted) {
+  const trusted = kind === 'energyApiHost' ? isProductionEnergyHost(url.hostname) : TRUSTED_HOSTS.has(url.hostname);
+  if (!trusted && !allowUntrusted) {
     throw new Error(
       `${kind} host "${url.hostname}" is not in the trusted allowlist. ` +
       `Set JUSTLEND_ALLOW_UNTRUSTED_HOSTS=1 only if you intentionally trust this endpoint.`,
     );
   }
 
-  if (!TRUSTED_HOSTS.has(url.hostname) || url.protocol !== 'https:') {
+  if (!trusted || url.protocol !== 'https:') {
     const key = `${kind}:${url.toString()}`;
     if (!warned.has(key)) {
       warned.add(key);
